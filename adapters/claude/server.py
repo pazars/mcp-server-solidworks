@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 from mcp.server.caching import CacheHint
 from mcp.server.mcpserver.exceptions import ResourceError
 from execution_client import call_tool, get_state, ensure_ready as _ensure_ready, ExecutionLayerError
-from response_mapper import map_response
+from response_mapper import CadError, map_response
 # NOTE: pycompiler is reached via `from ir_execution_port import run_feature_graph` imported
 # LAZILY inside rebuild_from_ir and submit_feature_graph — a missing compiler tree degrades to a
 # clean tool error instead of killing the whole MCP server at startup.
@@ -112,7 +112,7 @@ def ensure_ready() -> str:
     global _state_version
     body = _ensure_ready()
     if not body.get("comAttached"):
-        raise RuntimeError(
+        raise CadError(
             "SolidWorks is not ready | "
             f"launch_error={body.get('launchError') or body.get('ensureError')}"
         )
@@ -2025,7 +2025,7 @@ def _analysis_items(response: dict) -> list:
     FAILED response (mirrors map_response's error discipline)."""
     if response.get("status") != "COMPLETED":
         err = response.get("error") or {}
-        raise RuntimeError(f"{err.get('code')}: {err.get('message')}")
+        raise CadError(f"{err.get('code')}: {err.get('message')}")
     return (response.get("cadState") or {}).get("features") or []
 
 
@@ -2347,7 +2347,7 @@ def compare_parts(doc_a: str, doc_b: str, detail: str = "") -> str:
             r = _call_raw("activate_document", {"title": doc})
         if r.get("status") != "COMPLETED":
             err = r.get("error") or {}
-            raise RuntimeError(f"DOC_{label}_UNAVAILABLE | {doc} | {err.get('code')}: {err.get('message')}")
+            raise CadError(f"DOC_{label}_UNAVAILABLE | {doc} | {err.get('code')}: {err.get('message')}")
         geo = _kv_dict(_analysis_items(_call_raw("analyze_model", {"analysis_type": "geometry", "name": ""})))
         mass = _kv_dict(_analysis_items(_call_raw("analyze_model", {"analysis_type": "mass_properties", "name": ""})))
         faces = None
@@ -2516,7 +2516,7 @@ def compare_assemblies(doc_a: str, doc_b: str) -> str:
             r = _call_raw("activate_document", {"title": doc})
         if r.get("status") != "COMPLETED":
             err = r.get("error") or {}
-            raise RuntimeError(f"DOC_{label}_UNAVAILABLE | {doc} | {err.get('code')}: {err.get('message')}")
+            raise CadError(f"DOC_{label}_UNAVAILABLE | {doc} | {err.get('code')}: {err.get('message')}")
         comps = json.loads(_analysis_items(_call_raw("analyze_assembly", {"analysis_type": "components"}))[0])
         mates = json.loads(_analysis_items(_call_raw("analyze_assembly", {"analysis_type": "mates"}))[0])
         mass = _kv_dict(_analysis_items(_call_raw("analyze_model", {"analysis_type": "mass_properties", "name": ""})))

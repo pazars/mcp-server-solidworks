@@ -7,6 +7,17 @@ DUPLICATE → success text noting idempotent result
 """
 import json
 
+from mcp.server.mcpserver.exceptions import ToolError
+
+
+class CadError(ToolError, RuntimeError):
+    """An expected tool failure whose message must reach the model.
+
+    The SDK replaces the text of any other exception with a generic "Error executing tool X"
+    and logs a traceback, so the model never learns why the call failed. Subclasses
+    RuntimeError so existing `except RuntimeError` handlers keep catching it.
+    """
+
 
 def map_response(response: dict) -> str:
     """
@@ -40,9 +51,9 @@ def map_response(response: dict) -> str:
 
     if status == "FAILED":
         error = response.get("error") or {}
-        raise RuntimeError(
+        raise CadError(
             f"CAD operation failed | code={error.get('code')} | "
             f"message={error.get('message')}"
         )
 
-    raise RuntimeError(f"Unknown execution response status: {status}")
+    raise CadError(f"Unknown execution response status: {status}")

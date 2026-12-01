@@ -14,10 +14,12 @@ from config import (
     EXECUTION_EXE_PATH,
     SERVER_SPAWN_TIMEOUT,
 )
+from mcp.server.mcpserver.exceptions import ToolError
+
 from adapter_log import write as _log
 
 
-class ExecutionLayerError(Exception):
+class ExecutionLayerError(ToolError):
     """Raised when the execution layer returns an unexpected HTTP error."""
     pass
 
