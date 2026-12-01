@@ -5,16 +5,21 @@ which holds an outbound WebSocket (GET /ws). Messages pass through unchanged exc
 for request ids, which are rewritten so several client sessions can share one worker.
 
 Both endpoints identify the user by X-Consumer-Username, which the gateway sets after
-authentication. The relay must therefore be reachable only through the gateway.
+authentication. The gateway also sends X-Relay-Secret; a request without the matching
+RELAY_SECRET is refused, so a caller who reaches the relay directly cannot pick a user.
 
-Run:  python relay.py [--host 127.0.0.1] [--port 8765]
+Run:  RELAY_SECRET=<secret> python relay.py --host 0.0.0.0 --port 9001
+      python relay.py   (local testing only: loopback, no secret)
 """
 
 import argparse
 import asyncio
+import hmac
 import itertools
 import json
 import logging
+import os
+import sys
 
 import uvicorn
 from starlette.applications import Starlette
@@ -24,6 +29,8 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 USER_HEADER = "x-consumer-username"
+SECRET_HEADER = "x-relay-secret"
+SECRET = os.environ.get("RELAY_SECRET", "")
 CALL_TIMEOUT_S = 600
 
 log = logging.getLogger("relay")
@@ -45,10 +52,21 @@ def rpc_error(msg_id, code: int, message: str, status: int) -> JSONResponse:
                         status_code=status)
 
 
+def caller(headers) -> str | None:
+    """The authenticated user, or None unless the request came through the gateway."""
+    if SECRET and not hmac.compare_digest(headers.get(SECRET_HEADER, ""), SECRET):
+        return None
+    return headers.get(USER_HEADER) or None
+
+
+async def health(request: Request) -> Response:
+    return JSONResponse({"status": "ok"})
+
+
 async def mcp_endpoint(request: Request) -> Response:
     if request.method != "POST":
         return Response(status_code=405, headers={"Allow": "POST"})
-    user = request.headers.get(USER_HEADER)
+    user = caller(request.headers)
     if not user:
         return rpc_error(None, -32001, "no authenticated user", 401)
     try:
@@ -88,7 +106,7 @@ async def mcp_endpoint(request: Request) -> Response:
 
 
 async def ws_endpoint(ws: WebSocket) -> None:
-    user = ws.headers.get(USER_HEADER)
+    user = caller(ws.headers)
     if not user:
         await ws.close(code=4401)
         return
@@ -128,6 +146,7 @@ async def _drop(worker: Worker, reason: str) -> None:
 
 
 app = Starlette(routes=[
+    Route("/health", health),
     Route("/mcp", mcp_endpoint, methods=["GET", "POST", "DELETE"]),
     WebSocketRoute("/ws", ws_endpoint),
 ])
@@ -138,4 +157,8 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    if not SECRET:
+        if args.host not in ("127.0.0.1", "localhost", "::1"):
+            sys.exit("RELAY_SECRET is required unless the relay listens on loopback only")
+        log.warning("RELAY_SECRET not set: trusting X-Consumer-Username from any local caller")
     uvicorn.run(app, host=args.host, port=args.port, ws_ping_interval=30, ws_ping_timeout=30)

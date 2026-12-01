@@ -1,0 +1,28 @@
+# SolidWorks MCP relay. nginx terminates HTTPS and proxies to port 9001.
+#   echo "RELAY_SECRET=<same value as the gateway's SOLIDWORKS_RELAY_SECRET>" > .env
+#   docker compose up -d --build
+#
+# Published on loopback only by default, so nginx on this host is the only way in.
+# nginx must pass WebSocket upgrades for /ws, for example:
+#   location / {
+#     proxy_pass http://127.0.0.1:9001;
+#     proxy_http_version 1.1;
+#     proxy_set_header Upgrade $http_upgrade;
+#     proxy_set_header Connection $connection_upgrade;   # map $http_upgrade in http {}
+#     proxy_read_timeout 600s;
+#   }
+
+services:
+  solidworks-relay:
+    build: .
+    container_name: solidworks-relay
+    restart: unless-stopped
+    environment:
+      - RELAY_SECRET=${RELAY_SECRET:?set RELAY_SECRET in .env}
+    ports:
+      - "${RELAY_BIND:-127.0.0.1:9001}:9001"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
