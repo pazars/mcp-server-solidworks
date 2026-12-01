@@ -13,6 +13,31 @@ namespace SolidworksExecution.Services
     // SolidWorksService partial: sheet-metal features (base/edge flange, sketched bend, flat pattern) and their edge selection.
     public partial class SolidWorksService
     {
+        // Late-bound (IDispatch) property access for members that exist only in newer SolidWorks
+        // interops, so the project compiles against older redist DLLs. Returns false if the
+        // running SolidWorks doesn't expose the member.
+        private static bool TrySetComProperty(object comObj, string name, object value)
+        {
+            try
+            {
+                comObj.GetType().InvokeMember(name, System.Reflection.BindingFlags.SetProperty,
+                    null, comObj, new[] { value });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool TryGetComProperty<T>(object comObj, string name, out T value)
+        {
+            value = default(T);
+            try
+            {
+                value = (T)comObj.GetType().InvokeMember(name, System.Reflection.BindingFlags.GetProperty,
+                    null, comObj, null);
+                return true;
+            }
+            catch { return false; }
+        }
 
         // -----------------------------------------------------------------------
         // M22 — sheet_metal_feature
@@ -102,8 +127,13 @@ namespace SolidworksExecution.Services
                     // extrude. 4-1's original blank is symmetric (sheet z ∈ [−t/2, +t/2]) with NO reverse
                     // flags — and the intrinsic sheet orientation those flags define is what downstream
                     // bend directions are measured against, so reproduce the ORIGINAL's exact config.
-                    if (p?.Value<bool?>("symmetric_thickness") == true)
-                        bfData.SymmetricThickness = true;
+                    // SymmetricThickness only exists in newer SW interops (absent in 29.x / SW2021),
+                    // so it is late-bound; fail loudly rather than silently build a one-sided blank.
+                    if (p?.Value<bool?>("symmetric_thickness") == true
+                        && !TrySetComProperty(bfData, "SymmetricThickness", true))
+                        return BuildFailed(request.OperationId, _guard.GetCurrentStateVersion(),
+                            "SHEET_METAL_FAILED",
+                            "symmetric_thickness is not supported by this SolidWorks version's API (IBaseFlangeFeatureData.SymmetricThickness missing).");
                     bfData.OverrideRadius = true;
                     bfData.BendRadius = bendRadius;
                     bfData.OverrideKFactor = true;
