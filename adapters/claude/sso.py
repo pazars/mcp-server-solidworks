@@ -1,6 +1,6 @@
 """OIDC login for ws_worker: browser sign-in with PKCE, then refresh tokens.
 
-Configuration (environment):
+Configuration (environment, or adapters/claude/.env; see .env.example):
   OIDC_ISSUER        issuer URL, e.g. https://idp.example.com/realms/EXAMPLE
   OIDC_CLIENT_ID     public client that allows the loopback redirect below
   OIDC_SCOPE         requested scopes (default "openid")
@@ -22,6 +22,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
+from dotenv import load_dotenv
+
+# Explicit path: the worker may be started from any directory.
+load_dotenv(Path(__file__).with_name(".env"))
 
 LOGIN_TIMEOUT_S = 300
 EXPIRY_MARGIN_S = 60
@@ -34,8 +38,8 @@ class LoginRequired(Exception):
 def config() -> dict:
     issuer = os.environ.get("OIDC_ISSUER", "").rstrip("/")
     client_id = os.environ.get("OIDC_CLIENT_ID", "")
-    if not issuer or not client_id:
-        raise SystemExit("set OIDC_ISSUER and OIDC_CLIENT_ID (see sso.py)")
+    if not issuer or not client_id or "<" in issuer + client_id:
+        raise SystemExit("set OIDC_ISSUER and OIDC_CLIENT_ID in adapters/claude/.env (see .env.example)")
     return {
         "issuer": issuer,
         "client_id": client_id,

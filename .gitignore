@@ -31,6 +31,8 @@ env/
 
 *.log
 
+.env
+
 dxf-research/
 test/
 
